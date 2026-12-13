@@ -1,1 +1,75 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="X-UA-Compatible" content="IE=Edge">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mauckport Live Radar</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<script src="https://appsforoffice.microsoft.com/lib/1/hosted/office.js"></script>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<style>
+html,body{margin:0;height:100%;font-family:Calibri,"Segoe UI",Arial,sans-serif;background:#0A2336;}
+#bar{height:34px;display:flex;align-items:center;gap:8px;padding:0 10px;color:#fff;font-size:14px;}
+#bar button{background:#1f4a6b;color:#fff;border:1px solid #fff;border-radius:4px;padding:3px 10px;cursor:pointer;font-size:13px;}
+#time{font-weight:bold;min-width:150px;}
+#status{margin-left:auto;font-size:12px;opacity:.8;}
+#map{position:absolute;top:34px;bottom:0;left:0;right:0;}
+</style>
+</head>
+<body>
+<div id="bar">
+  <button id="play">⏸ Pause</button>
+  <button id="prev">◀</button><button id="next">▶</button>
+  <span id="time">Loading radar…</span>
+  <button id="home">⌂ Home</button>
+  <span id="status"></span>
+</div>
+<div id="map"></div>
+<script>
+var HOME=[38.085,-86.167], HOME_ZOOM=8;
+var map=L.map('map').setView(HOME,HOME_ZOOM);
+L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:12,
+  attribution:'&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank">OpenStreetMap</a> contributors'}).addTo(map);
+map.attributionControl.addAttribution('Weather data by <a href="https://www.rainviewer.com/" target="_blank">RainViewer</a>');
+L.circleMarker(HOME,{radius:6,color:'#fff',weight:2,fillColor:'#d00',fillOpacity:1}).addTo(map).bindTooltip('Home station KINMAUCK5');
 
+var frames=[],layers={},pos=0,playing=true,host='';
+function fmt(t){return new Date(t*1000).toLocaleTimeString([],{hour:'numeric',minute:'2-digit'});}
+function layerFor(f){
+  if(!layers[f.path]){
+    layers[f.path]=L.tileLayer(host+f.path+'/256/{z}/{x}/{y}/2/1_1.png',{opacity:0,maxNativeZoom:7,maxZoom:12,zIndex:10});
+    layers[f.path].addTo(map);
+  }
+  return layers[f.path];
+}
+function show(i){
+  if(!frames.length)return;
+  pos=(i+frames.length)%frames.length;
+  for(var k in layers)layers[k].setOpacity(0);
+  layerFor(frames[pos]).setOpacity(0.75);
+  layerFor(frames[(pos+1)%frames.length]);
+  document.getElementById('time').textContent=fmt(frames[pos].time)+(pos===frames.length-1?'  (latest)':'');
+}
+function load(){
+  fetch('https://api.rainviewer.com/public/weather-maps.json',{cache:'no-store'})
+  .then(function(r){return r.json();})
+  .then(function(d){
+    host=d.host;var nf=(d.radar&&d.radar.past)||[],keep={};
+    nf.forEach(function(f){keep[f.path]=1;});
+    for(var k in layers){if(!keep[k]){map.removeLayer(layers[k]);delete layers[k];}}
+    frames=nf;show(frames.length-1);
+    document.getElementById('status').textContent='Updated '+new Date().toLocaleTimeString([],{hour:'numeric',minute:'2-digit'});
+  })
+  .catch(function(){document.getElementById('status').textContent='Radar unavailable — will retry';});
+}
+function stop(){playing=false;document.getElementById('play').textContent='▶ Play';}
+document.getElementById('play').onclick=function(){playing=!playing;this.textContent=playing?'⏸ Pause':'▶ Play';};
+document.getElementById('prev').onclick=function(){stop();show(pos-1);};
+document.getElementById('next').onclick=function(){stop();show(pos+1);};
+document.getElementById('home').onclick=function(){map.setView(HOME,HOME_ZOOM);};
+load();setInterval(load,5*60*1000);setInterval(function(){if(playing)show(pos+1);},1000);
+if(window.Office&&Office.onReady){Office.onReady(function(){});}
+</script>
+</body>
+</html>
